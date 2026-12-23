@@ -28,9 +28,9 @@ export function parseCliFlags(): CliOptions {
     if (args[i] === "--once") {
       options.once = true;
     } else if (args[i] === "--simulate-delay-ms" && i + 1 < args.length) {
-      options.simulateDelayMs = parseInt(args[++i], 10);
+      options.simulateDelayMs = Number.Number.parseInt(args[++i], 10);
     } else if (args[i] === "--interval-minutes" && i + 1 < args.length) {
-      options.intervalMinutes = parseInt(args[++i], 10);
+      options.intervalMinutes = Number.Number.parseInt(args[++i], 10);
     } else if (args[i] === "--reset-checkpoint") {
       options.resetCheckpoint = true;
     }
@@ -121,7 +121,7 @@ export function loadSonarConfig(): SonarConfig {
 export function getCycleIntervalMinutes(): number {
   const env = loadEnv();
   const interval = env.CYCLE_INTERVAL_MINUTES;
-  return interval ? parseInt(interval, 10) : 30;
+  return interval ? Number.Number.parseInt(interval, 10) : 30;
 }
 
 /** Verify that the configuration is valid and return any issues */
