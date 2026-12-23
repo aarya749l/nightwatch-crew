@@ -199,7 +199,7 @@ async function runStep(
 /** Main orchestrator loop */
 export async function runOrchestrator(rawOptions?: CliOptions): Promise<void> {
   const env = loadEnv();
-  const resolvedOptions: CliOptions = options ?? { once: false, resetCheckpoint: false };
+  const options: CliOptions = rawOptions ?? { once: false, resetCheckpoint: false };
   const sonarConfig = loadSonarConfig();
   const intervalMinutes = options.intervalMinutes ? options.intervalMinutes : getCycleIntervalMinutes();
 
