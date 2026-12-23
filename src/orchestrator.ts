@@ -197,7 +197,7 @@ async function runStep(
 }
 
 /** Main orchestrator loop */
-export async function runOrchestrator(options?: CliOptions): Promise<void> {
+export async function runOrchestrator(rawOptions?: CliOptions): Promise<void> {
   const env = loadEnv();
   const resolvedOptions: CliOptions = options ?? { once: false, resetCheckpoint: false };
   const sonarConfig = loadSonarConfig();
