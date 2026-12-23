@@ -1,0 +1,42 @@
+{
+  "name": "nightwatch-crew",
+  "version": "1.0.0",
+  "description": "NightWatch - Solo hackathon entry for WeMakeDevs × Sonar × Future AGI Night Shift",
+  "main": "dist/index.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "start:once": "node dist/index.js --once",
+    "start:demo": "node dist/index.js --simulate-delay-ms 4000",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aarya749l/nightwatch-crew.git"
+  },
+  "keywords": [
+    "night-shift",
+    "hackathon",
+    "sonarqube",
+    "future-agi",
+    "omega"
+  ],
+  "author": "Aarya Lad",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/aarya749l/nightwatch-crew/issues"
+  },
+  "homepage": "https://github.com/aarya749l/nightwatch-crew#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.9.0",
+    "@future-agi/omega-memory": "^1.9.0",
+    "@future-agi/omega-sdk": "^1.9.0"
+  }
+}

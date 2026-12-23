@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NightWatch Morning Report</title>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --bg-secondary: #12121a;
+      --fg: #e8e8f0;
+      --muted: #6b6b80;
+      --accent: #00d4aa;
+      --critical: #ff5f57;
+      --high: #ffbd2e;
+      --medium: #ff8c42;
+      --low: #7878d0;
+      --card: #1a1a24;
+    }
+    
+    * {
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0 20px 20px;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    
+    header {
+      padding: 30px 0;
+      border-bottom: 1px solid #2a2a3a;
+      margin-bottom: 30px;
+    }
+    
+    h1 {
+      font-size: 24px;
+      font-weight: 300;
+      letter-spacing: -0.5px;
+      margin: 0;
+    }
+    
+    .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    
+    /* Summary section */
+    .summary {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 30px;
+    }
+    
+    .summary h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #252530;
+    }
+    
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 16px;
+    }
+    
+    .summary-card {
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 6px;
+      padding: 16px;
+    }
+    
+    .summary-card h3 {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    
+    .summary-card .value {
+      font-size: 20px;
+      font-weight: 300;
+      color: var(--fg);
+    }
+    
+    .summary-card .label {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    
+    /* Badges */
+    .badges {
+      display: flex;
+      gap: 8px;
+      margin: 16px 0;
+      flex-wrap: wrap;
+    }
+    
+    .badge {
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .badge.critical { background: var(--critical); color: white; }
+    .badge.high { background: var(--high); color: #1a1a20; }
+    .badge.medium { background: var(--medium); color: white; }
+    .badge.low { background: var(--low); color: white; }
+    .badge.empty { opacity: 0.3; }
+    
+    /* Quality gate */
+    .quality-gate {
+      padding: 12px 20px;
+      border-radius: 6px;
+      margin: 20px 0;
+      font-weight: 500;
+    }
+    
+    .quality-gate.pass { background: rgba(0, 212, 170, 0.1); color: var(--accent); border: 1px solid var(--accent); }
+    .quality-gate.fail { background: rgba(255, 95, 87, 0.1); color: var(--critical); border: 1px solid var(--critical); }
+    .quality-gate.error { background: rgba(107, 107, 128, 0.1); color: var(--muted); border: 1px solid #2a2a3a; }
+    
+    /* Triage section */
+    .triage-section {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 30px;
+    }
+    
+    .triage-section h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #252530;
+    }
+    
+    .triage-items {
+      display: grid;
+      gap: 12px;
+    }
+    
+    .triage-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 4px;
+    }
+    
+    .severity {
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .severity.critical { background: var(--critical); color: white; }
+    .severity.high { background: var(--high); color: #1a1a20; }
+    .severity.medium { background: var(--medium); color: white; }
+    .severity.low { background: var(--low); color: white; }
+    
+    .triage-item .title {
+      flex: 1;
+      font-size: 14px;
+      color: var(--fg);
+    }
+    
+    .triage-item .component {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    /* Cycle timeline */
+    .timeline {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 30px;
+    }
+    
+    .timeline h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 16px;
+    }
+    
+    .timeline-item {
+      padding: 8px 0;
+      border-top: 1px solid #252530;
+      font-size: 14px;
+    }
+    
+    .timeline-item:first-child { border-top: none; }
+    
+    .timeline .cycle {
+      font-weight: 500;
+      color: var(--fg);
+    }
+    
+    .timeline .duration {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    
+    /* Health score */
+    .health-score {
+      font-size: 14px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    
+    /* Triage priorities */
+    .priorities {
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 6px;
+      padding: 20px;
+      margin: 20px 0;
+    }
+    
+    .priorities h3 {
+      font-size: 14px;
+      font-weight: 500;
+      margin: 0 0 12px;
+    }
+    
+    .priority-row {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 8px;
+    }
+    
+    .priority-segment {
+      flex: 1;
+    }
+    
+    .priority-segment .count {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+    
+    /* Cycle history */
+    .cycle-history {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 20px;
+    }
+    
+    .cycle-history h3 {
+      font-size: 14px;
+      font-weight: 500;
+      margin: 0 0 12px;
+    }
+    
+    .cycle-list {
+      display: grid;
+      gap: 8px;
+    }
+    
+    .cycle-item {
+      padding: 8px 0;
+      border-top: 1px solid #252530;
+      font-size: 13px;
+    }
+    
+    .cycle-item:first-child { border-top: none; }
+    
+    .cycle-item .cycle-number {
+      font-weight: 500;
+      color: var(--accent);
+    }
+    
+    .cycle-item .duration {
+      color: var(--muted);
+      float: right;
+    }
+    
+    /* Footer */
+    footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid #252530;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    
+    @media (max-width: 600px) {
+      .summary-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .priorities .priority-row {
+        flex-direction: column;
+        gap: 8px;
+      }
+      
+      .triage-items {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>NightWatch Morning Report</h1>
+      <div class="subtitle">Generated 2026-12-23T15:27:18.020Z</div>
+    </header>
+    
+    <div class="summary">
+      <h2>Summary</h2>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <div class="value" id="total-runtime">16m 41s</div>
+          <div class="label">Total runtime</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">8</div>
+          <div class="label">Cycles completed</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">1</div>
+          <div class="label">Crash-resume count</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">67%</div>
+          <div class="label">Progress</div>
+        </div>
+      </div>
+      
+      <div class="quality-gate error">
+        Quality Gate: ERROR (0 open issues)
+      </div>
+      
+      <div class="summary-card">
+        <div class="value">75%</div>
+        <div class="label">Health score</div>
+      </div>
+    </div>
+    
+    
+    <div class="priorities">
+      <h3>Triage Priorities</h3>
+      <div class="priority-row">
+        <div class="priority-segment">
+          <div class="count critical">1 CRITICAL</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ">0 HIGH</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ">0 MEDIUM</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ">0 LOW</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="triage-section">
+      <h2>Triage Priorities (Top 1)</h2>
+      <div class="triage-items">
+        <div class="triage-item">
+      <span class="severity critical">CRITICAL</span>
+      <span class="title">LICENSE file missing</span>
+      <span class="component">configuration</span>
+    </div>
+      </div>
+    </div>
+    
+    
+    
+    
+    
+    <footer>
+      Auto-generated by NightWatch crew &bull; 
+      8 cycles completed &bull; 
+      1 crash-resumes &bull; 
+      16m 41s total runtime
+    </footer>
+  </div>
+</body>
+</html>

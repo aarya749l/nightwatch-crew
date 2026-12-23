@@ -1,0 +1,708 @@
+/**
+ * Morning report agent (Step 5/6).
+ * Generates BOTH:
+ *   - runs/morning-report.md (crisp 30-second developer "coffee read" summary)
+ *   - runs/morning-report.html (polished, self-contained dark-mode HTML dashboard
+ *     with inline CSS, zero external CDNs)
+ * 
+ * Shows: total runtime, cycles completed, crash-resume count, Quality Gate status,
+ * prioritized triage items, and cycle timeline.
+ * 
+ * SonarQube compliance: only node: built-ins, template literals, no eval,
+ * no unsafe shell strings, readable functions with low cognitive complexity.
+ */
+
+import { appendFile, writeFile } from "node:fs";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import type { CheckpointState, CycleRecord, SonarReport, HygieneReport, TriageItem } from "../types.js";
+import { loadEnv, getRunsDir, getCheckpointPath, getMorningReportMdPath, getMorningReportHtmlPath } from "../config.js";
+
+const __dirname = new URL(".", import.meta.url).pathname;
+const runsDir = getRunsDir();
+const mdPath = getMorningReportMdPath();
+const htmlPath = getMorningReportHtmlPath();
+
+/** Format milliseconds to human-readable time */
+function formatDuration(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor((ms % 3_600_000) / 60_000);
+  const seconds = Math.floor((ms % 60_000) / 1000);
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`;
+  } else if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+}
+
+/** Generate the markdown morning report */
+function generateMarkdownReport(
+  checkpoint: CheckpointState,
+  sonar: SonarReport,
+  hygiene: HygieneReport,
+  triage: TriageItem[],
+  cycleDurationMs: number
+): string {
+  const totalCycles = checkpoint.currentCycle;
+  const resumeCount = checkpoint.resumeCount;
+  const completedSteps = checkpoint.completedSteps.length;
+  const progress = Math.round((completedSteps / 6) * 100);
+
+  // Calculate total runtime
+  const startedAt = new Date(checkpoint.startedAt);
+  const now = new Date();
+  const overallDurationMs = now.getTime() - startedAt.getTime();
+  const overallDuration = formatDuration(overallDurationMs);
+
+  // Count triage items by severity
+  const criticalCount = triage.filter(i => i.severity === "CRITICAL").length;
+  const highCount = triage.filter(i => i.severity === "HIGH").length;
+  const mediumCount = triage.filter(i => i.severity === "MEDIUM").length;
+  const lowCount = triage.filter(i => i.severity === "LOW").length;
+
+  // Get the latest cycle record if available
+  const latestCycle = checkpoint.history[checkpoint.history.length - 1];
+
+  // Build triage summary string
+  const triageSummary = triage.slice(0, 10).map(item => {
+    const shortTitle = item.title.length > 60 ? item.title.substring(0, 57) + "..." : item.title;
+    return `• ${item.severity}: ${shortTitle}`;
+  }).join("\n");
+
+  let markdown = `# NightWatch Morning Report\n\n` +
+    `**Generated:** ${new Date().toISOString()}\n\n` +
+    `---\n\n` +
+    `# Summary\n\n` +
+    `- **Total runtime:** ${overallDuration}\n` +
+    `- **Cycles completed:** ${totalCycles}\n` +
+    `- **Crash-resume count:** ${resumeCount}\n` +
+    `- **Current progress:** ${completedSteps}/6 steps (${progress}%)\n` +
+    `- **Quality Gate:** ${sonar.qualityGateStatus} (${sonar.openIssues} open issues)\n` +
+    `- **Health score:** ${hygiene.overallHealthScore}%\n\n` +
+    `---\n\n` +
+    `# Cycle Timeline\n\n`;
+
+  if (latestCycle) {
+    markdown += `- **Latest cycle:** Cycle ${latestCycle.cycle} completed ${new Date(latestCycle.completedAt).toLocaleString()}\n`;
+    markdown += `- **Latest cycle duration:** ${formatDuration(latestCycle.totalDurationMs)}\n\n`;
+  }
+
+  markdown += `# Triage Priorities (Top ${Math.min(triage.length, 10)})\n\n`;
+
+  if (criticalCount > 0 || highCount > 0) {
+    markdown += `## 🔴 CRITICAL / 🟠 HIGH\n`;
+    markdown += `${criticalCount > 0 ? `- **${criticalCount} CRITICAL** items requiring immediate attention\n` : ''}`;
+    markdown += `${highCount > 0 ? `- **${highCount} HIGH** items needing prompt resolution\n` : ''}`;
+    markdown += `\n`;
+  }
+
+  if (mediumCount > 0) {
+    markdown += `## 🟡 MEDIUM\n`;
+    markdown += `${mediumCount} MEDIUM priority items\n`;
+    markdown += `\n`;
+  }
+
+  if (lowCount > 0) {
+    markdown += `## 🟢 LOW\n`;
+    markdown += `${lowCount} LOW priority items\n`;
+    markdown += `\n`;
+  }
+
+  if (triageSummary) {
+    markdown += `## Top Items Detail\n\n`;
+    markdown += `${triageSummary}\n`;
+  }
+
+  markdown += `---\n\n`;
+
+  // Add cycle completion info if we have history
+  if (checkpoint.history.length > 0) {
+    markdown += `# Recent Cycle History\n\n`;
+    for (const record of checkpoint.history.slice(-5)) {
+      const cycleDate = new Date(record.completedAt).toLocaleString();
+      markdown += `- **Cycle ${record.cycle}:** ${cycleDate} (${formatDuration(record.totalDurationMs)})\n`;
+    }
+  }
+
+  markdown += `\n---\n*Auto-generated by NightWatch crew. Stay productive!*\n`;
+
+  return markdown;
+}
+
+/** Generate the HTML morning report */
+function generateHtmlReport(
+  checkpoint: CheckpointState,
+  sonar: SonarReport,
+  hygiene: HygieneReport,
+  triage: TriageItem[],
+  cycleDurationMs: number
+): string {
+  const totalCycles = checkpoint.currentCycle;
+  const resumeCount = checkpoint.resumeCount;
+  const completedSteps = checkpoint.completedSteps.length;
+  const progress = Math.round((completedSteps / 6) * 100);
+
+  // Calculate total runtime
+  const startedAt = new Date(checkpoint.startedAt);
+  const now = new Date();
+  const overallDurationMs = now.getTime() - startedAt.getTime();
+
+  // Count triage items by severity
+  const criticalCount = triage.filter(i => i.severity === "CRITICAL").length;
+  const highCount = triage.filter(i => i.severity === "HIGH").length;
+  const mediumCount = triage.filter(i => i.severity === "MEDIUM").length;
+  const lowCount = triage.filter(i => i.severity === "LOW").length;
+
+  // Get the latest cycle record
+  const latestCycle = checkpoint.history[checkpoint.history.length - 1];
+
+  // Build triage items HTML (top 10)
+  const triageItemsHtml = triage.slice(0, 10).map(item => {
+    const safeTitle = item.title.replace(/[<>&"]/g, c => ({
+      '<': '&lt;',
+      '>': '&gt;',
+      '&': '&amp;',
+      '"': '&quot;',
+    }[c]) || c);
+    const safeDescription = item.description.replace(/[<>&"]/g, c => ({
+      '<': '&lt;',
+      '>': '&gt;',
+      '&': '&amp;',
+      '"': '&quot;',
+    }[c]) || c);
+    return `<div class="triage-item">
+      <span class="severity ${item.severity.toLowerCase()}">${item.severity}</span>
+      <span class="title">${safeTitle}</span>
+      <span class="component">${item.component}</span>
+    </div>`;
+  }).join("\n");
+
+  // Build severity badges HTML
+  const severityBadges = `
+    <div class="badges">
+      <span class="badge ${criticalCount > 0 ? 'critical' : 'empty'}">${criticalCount} CRITICAL</span>
+      <span class="badge ${highCount > 0 ? 'high' : 'empty'}">${highCount} HIGH</span>
+      <span class="badge ${mediumCount > 0 ? 'medium' : 'empty'}">${mediumCount} MEDIUM</span>
+      <span class="badge ${lowCount > 0 ? 'low' : 'empty'}">${lowCount} LOW</span>
+    </div>`;
+
+  const hours = Math.floor(overallDurationMs / 3_600_000);
+  const minutes = Math.floor((overallDurationMs % 3_600_000) / 60_000);
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NightWatch Morning Report</title>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --bg-secondary: #12121a;
+      --fg: #e8e8f0;
+      --muted: #6b6b80;
+      --accent: #00d4aa;
+      --critical: #ff5f57;
+      --high: #ffbd2e;
+      --medium: #ff8c42;
+      --low: #7878d0;
+      --card: #1a1a24;
+    }
+    
+    * {
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0 20px 20px;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    
+    header {
+      padding: 30px 0;
+      border-bottom: 1px solid #2a2a3a;
+      margin-bottom: 30px;
+    }
+    
+    h1 {
+      font-size: 24px;
+      font-weight: 300;
+      letter-spacing: -0.5px;
+      margin: 0;
+    }
+    
+    .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    
+    /* Summary section */
+    .summary {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 30px;
+    }
+    
+    .summary h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #252530;
+    }
+    
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 16px;
+    }
+    
+    .summary-card {
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 6px;
+      padding: 16px;
+    }
+    
+    .summary-card h3 {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    
+    .summary-card .value {
+      font-size: 20px;
+      font-weight: 300;
+      color: var(--fg);
+    }
+    
+    .summary-card .label {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    
+    /* Badges */
+    .badges {
+      display: flex;
+      gap: 8px;
+      margin: 16px 0;
+      flex-wrap: wrap;
+    }
+    
+    .badge {
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .badge.critical { background: var(--critical); color: white; }
+    .badge.high { background: var(--high); color: #1a1a20; }
+    .badge.medium { background: var(--medium); color: white; }
+    .badge.low { background: var(--low); color: white; }
+    .badge.empty { opacity: 0.3; }
+    
+    /* Quality gate */
+    .quality-gate {
+      padding: 12px 20px;
+      border-radius: 6px;
+      margin: 20px 0;
+      font-weight: 500;
+    }
+    
+    .quality-gate.pass { background: rgba(0, 212, 170, 0.1); color: var(--accent); border: 1px solid var(--accent); }
+    .quality-gate.fail { background: rgba(255, 95, 87, 0.1); color: var(--critical); border: 1px solid var(--critical); }
+    .quality-gate.error { background: rgba(107, 107, 128, 0.1); color: var(--muted); border: 1px solid #2a2a3a; }
+    
+    /* Triage section */
+    .triage-section {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 30px;
+    }
+    
+    .triage-section h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #252530;
+    }
+    
+    .triage-items {
+      display: grid;
+      gap: 12px;
+    }
+    
+    .triage-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 4px;
+    }
+    
+    .severity {
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .severity.critical { background: var(--critical); color: white; }
+    .severity.high { background: var(--high); color: #1a1a20; }
+    .severity.medium { background: var(--medium); color: white; }
+    .severity.low { background: var(--low); color: white; }
+    
+    .triage-item .title {
+      flex: 1;
+      font-size: 14px;
+      color: var(--fg);
+    }
+    
+    .triage-item .component {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    /* Cycle timeline */
+    .timeline {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 30px;
+    }
+    
+    .timeline h2 {
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-top: 0;
+      margin-bottom: 16px;
+    }
+    
+    .timeline-item {
+      padding: 8px 0;
+      border-top: 1px solid #252530;
+      font-size: 14px;
+    }
+    
+    .timeline-item:first-child { border-top: none; }
+    
+    .timeline .cycle {
+      font-weight: 500;
+      color: var(--fg);
+    }
+    
+    .timeline .duration {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    
+    /* Health score */
+    .health-score {
+      font-size: 14px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    
+    /* Triage priorities */
+    .priorities {
+      background: var(--bg-secondary);
+      border: 1px solid #252530;
+      border-radius: 6px;
+      padding: 20px;
+      margin: 20px 0;
+    }
+    
+    .priorities h3 {
+      font-size: 14px;
+      font-weight: 500;
+      margin: 0 0 12px;
+    }
+    
+    .priority-row {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 8px;
+    }
+    
+    .priority-segment {
+      flex: 1;
+    }
+    
+    .priority-segment .count {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+    
+    /* Cycle history */
+    .cycle-history {
+      background: var(--card);
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 20px;
+    }
+    
+    .cycle-history h3 {
+      font-size: 14px;
+      font-weight: 500;
+      margin: 0 0 12px;
+    }
+    
+    .cycle-list {
+      display: grid;
+      gap: 8px;
+    }
+    
+    .cycle-item {
+      padding: 8px 0;
+      border-top: 1px solid #252530;
+      font-size: 13px;
+    }
+    
+    .cycle-item:first-child { border-top: none; }
+    
+    .cycle-item .cycle-number {
+      font-weight: 500;
+      color: var(--accent);
+    }
+    
+    .cycle-item .duration {
+      color: var(--muted);
+      float: right;
+    }
+    
+    /* Footer */
+    footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid #252530;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+    
+    @media (max-width: 600px) {
+      .summary-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .priorities .priority-row {
+        flex-direction: column;
+        gap: 8px;
+      }
+      
+      .triage-items {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>NightWatch Morning Report</h1>
+      <div class="subtitle">Generated ${new Date().toISOString()}</div>
+    </header>
+    
+    <div class="summary">
+      <h2>Summary</h2>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <div class="value" id="total-runtime">${formatDuration(overallDurationMs)}</div>
+          <div class="label">Total runtime</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">${totalCycles}</div>
+          <div class="label">Cycles completed</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">${resumeCount}</div>
+          <div class="label">Crash-resume count</div>
+        </div>
+        <div class="summary-card">
+          <div class="value">${progress}%</div>
+          <div class="label">Progress</div>
+        </div>
+      </div>
+      
+      <div class="quality-gate ${sonar.qualityGateStatus.toLowerCase() === 'pass' ? 'pass' : sonar.qualityGateStatus.toLowerCase() === 'fail' ? 'fail' : 'error'}">
+        Quality Gate: ${sonar.qualityGateStatus} (${sonar.openIssues} open issues)
+      </div>
+      
+      <div class="summary-card">
+        <div class="value">${hygiene.overallHealthScore}%</div>
+        <div class="label">Health score</div>
+      </div>
+    </div>
+    
+    ${sonar.qualityGateStatus === 'PASS' || sonar.qualityGateStatus === 'FAIL' || sonar.qualityGateStatus === 'ERROR' ? `
+    <div class="priorities">
+      <h3>Triage Priorities</h3>
+      <div class="priority-row">
+        <div class="priority-segment">
+          <div class="count ${criticalCount > 0 ? 'critical' : ''}">${criticalCount} CRITICAL</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ${highCount > 0 ? 'high' : ''}">${highCount} HIGH</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ${mediumCount > 0 ? 'medium' : ''}">${mediumCount} MEDIUM</div>
+        </div>
+        <div class="priority-segment">
+          <div class="count ${lowCount > 0 ? 'low' : ''}">${lowCount} LOW</div>
+        </div>
+      </div>
+    </div>` : ''}
+    
+    <div class="triage-section">
+      <h2>Triage Priorities (Top ${Math.min(triage.length, 10)})</h2>
+      <div class="triage-items">
+        ${triageItemsHtml}
+      </div>
+    </div>
+    
+    ${latestCycle ? `
+    <div class="timeline">
+      <h2>Cycle Timeline</h2>
+      ${checkpoint.history.map((record, i) => `
+        <div class="timeline-item">
+          <span class="cycle">Cycle ${record.cycle}</span>
+          <span class="duration">${formatDuration(record.totalDurationMs)}</span>
+        </div>`).join('')}
+      </div>` : ''}
+    
+    ${checkpoint.history.length > 0 ? `
+    <div class="cycle-history">
+      <h3>Recent Cycle History</h3>
+      <div class="cycle-list">
+        ${checkpoint.history.slice(-5).map((record) => `
+          <div class="cycle-item">
+            <span class="cycle-number">Cycle ${record.cycle}</span>
+            <span class="duration">${formatDuration(record.totalDurationMs)}</span>
+          </div>`).join('')}
+      </div>
+    </div>` : ''}
+    
+    <footer>
+      Auto-generated by NightWatch crew &bull; 
+      ${totalCycles} cycles completed &bull; 
+      ${resumeCount} crash-resumes &bull; 
+      ${formatDuration(overallDurationMs)} total runtime
+    </footer>
+  </div>
+</body>
+</html>`;
+
+  return html;
+}
+
+/** Write the markdown report to disk */
+export function writeMarkdownReport(
+  checkpoint: CheckpointState,
+  sonar: SonarReport,
+  hygiene: HygieneReport,
+  triage: TriageItem[],
+  cycleDurationMs: number
+): void {
+  const markdown = generateMarkdownReport(checkpoint, sonar, hygiene, triage, cycleDurationMs);
+  try {
+    // Use appendFile so we don't overwrite if running multiple times in quick succession
+    appendFile(mdPath, markdown + "\n---\n", (err) => {
+      if (err) {
+        try {
+          require("node:fs").writeFileSync(mdPath, markdown + "\n---\n", "utf-8");
+        } catch {
+          // Best-effort
+        }
+      }
+    });
+  } catch {
+    try {
+      require("node:fs").writeFileSync(mdPath, markdown + "\n---\n", "utf-8");
+    } catch {
+      // Best-effort
+    }
+  }
+}
+
+/** Write the HTML report to disk */
+export function writeHtmlReport(
+  checkpoint: CheckpointState,
+  sonar: SonarReport,
+  hygiene: HygieneReport,
+  triage: TriageItem[],
+  cycleDurationMs: number
+): void {
+  const html = generateHtmlReport(checkpoint, sonar, hygiene, triage, cycleDurationMs);
+  try {
+    writeFile(htmlPath, html, "utf-8", (err) => {
+      if (err) {
+        try {
+          require("node:fs").writeFileSync(htmlPath, html, "utf-8");
+        } catch {
+          // Best-effort
+        }
+      }
+    });
+  } catch {
+    try {
+      require("node:fs").writeFileSync(htmlPath, html, "utf-8");
+    } catch {
+      // Best-effort
+    }
+  }
+}
+
+/** Run the complete morning report generation */
+export async function runMorningReport(
+  checkpoint: CheckpointState,
+  sonar: SonarReport,
+  hygiene: HygieneReport,
+  triage: TriageItem[],
+  cycleDurationMs: number
+): Promise<{ mdPath: string; htmlPath: string }> {
+  // Write both reports
+  writeMarkdownReport(checkpoint, sonar, hygiene, triage, cycleDurationMs);
+  writeHtmlReport(checkpoint, sonar, hygiene, triage, cycleDurationMs);
+
+  return {
+    mdPath: getMorningReportMdPath(),
+    htmlPath: getMorningReportHtmlPath(),
+  };
+}

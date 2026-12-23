@@ -1,0 +1,28 @@
+# Environment variables (secrets!)
+.env
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Log files
+*.log.tmp
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Coverage
+coverage/
+*.lcov
+
+# Test artifacts
+*.spec.ts
